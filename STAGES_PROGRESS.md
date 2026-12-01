@@ -6,8 +6,8 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 
 ## 📌 Estado General del Proyecto
 - **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
-- **Etapa actual completada:** **Etapa 2 de 15**
-- **Siguiente etapa:** **Etapa 3 de 15**
+- **Etapa actual completada:** **Etapa 3 de 15**
+- **Siguiente etapa:** **Etapa 4 de 15**
 
 ---
 
@@ -66,3 +66,30 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
      - `SPE9.UNSMRY` (Resultados de resumen no unificados)
      - `SPE9.PRT` (Reporte de impresión de simulación)
      - `SPE9.EGRID`, `SPE9.UNRST`, `SPE9.ESMRY`, `SPE9.DBG`.
+
+---
+
+## 🚀 Etapa 3: Modelo Relacional en PostgreSQL y Script ETL con `ecl2df`
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Dependencias y Volúmenes Docker:**
+   - Agregados `ecl2df`, `resdata`, `pandas` y `python-dotenv` a `backend/requirements.txt`.
+   - Reconstruido contenedor `api` (`reservoir_api`) con montaje de volúmenes `./simulation:/app/simulation`, `./data:/app/data` y `./.env:/app/.env:ro` en `docker-compose.yml`.
+
+2. **Modelos SQLAlchemy (`backend/app/models/simulation.py`):**
+   - `SimulationRun` (`simulation_runs`): `id`, `run_name` (único/indexado), `model_name`, `status`, `parameters` (`JSONB`), `created_at`.
+   - `FieldProductionSeries` (`field_production_series`): `id`, `run_id` (`FK` con `ondelete="CASCADE"`), `sim_date`, `days`, `fopt`, `fopr`, `fwpt`, `fwpr`, `fgpt`, `fpr`.
+   - Integración en `backend/app/main.py` (`lifespan`) con `Base.metadata.create_all(bind=engine)`.
+
+3. **Script ETL (`simulation/scripts/extract_results.py`):**
+   - CLI (`argparse`): `--run-name`, `--smry-path`, `--model-name`.
+   - Lectura de `.SMSPEC`/`.UNSMRY` usando `ecl2df.summary.df` (con `EclSum`/`EclFiles`) y fallback seguro a `resdata.summary.Summary`.
+   - Extracción tolerante a columnas faltantes (`None` si no existen en `.SMSPEC`).
+   - Respaldo tabular exportado a `data/datasets/<run_name>_summary.csv`.
+   - Carga idempotente (upsert en `simulation_runs` + inserción en lote con `bulk_insert_mappings` en `field_production_series`).
+
+4. **Verificación en PostgreSQL (`baseline_spe9`):**
+   - Ejecución dentro de `api`: `docker compose exec api python simulation/scripts/extract_results.py --run-name baseline_spe9`
+   - Total de registros insertados: **93** (`2015-01-02` a `2017-06-19`).
+   - Confirmada idempotencia en re-ejecución y verificación directa vía `psql`.
