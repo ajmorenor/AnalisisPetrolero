@@ -2,6 +2,7 @@
 """ETL script to extract OPM Flow summary curves and persist them to PostgreSQL."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -47,6 +48,19 @@ def parse_args():
         type=str,
         default="SPE9",
         help="Reservoir model name (default: SPE9)",
+    )
+    parser.add_argument(
+        "--parameters",
+        type=str,
+        default=None,
+        help="Optional JSON string with run parameters (e.g. '{\"inj_rate\": 5000}')",
+    )
+    parser.add_argument(
+        "--status",
+        type=str,
+        default="SUCCESS",
+        choices=["SUCCESS", "FAILED"],
+        help="Simulation status to record (default: SUCCESS)",
     )
     return parser.parse_args()
 
@@ -147,7 +161,11 @@ def get_database_url() -> str:
 
 
 def persist_to_database(
-    df: pd.DataFrame, run_name: str, model_name: str
+    df: pd.DataFrame | None,
+    run_name: str,
+    model_name: str,
+    parameters: dict | None = None,
+    status: str = "SUCCESS",
 ) -> tuple[int, int]:
     """Upsert simulation_runs and bulk-insert field_production_series."""
     db_url = get_database_url()
@@ -156,20 +174,21 @@ def persist_to_database(
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
     records = []
-    for _, row in df.iterrows():
-        sim_date = pd.Timestamp(row["DATE"]).date()
-        records.append(
-            {
-                "sim_date": sim_date,
-                "days": _to_float_or_none(row.get("DAYS")),
-                "fopt": _to_float_or_none(row.get("FOPT")),
-                "fopr": _to_float_or_none(row.get("FOPR")),
-                "fwpt": _to_float_or_none(row.get("FWPT")),
-                "fwpr": _to_float_or_none(row.get("FWPR")),
-                "fgpt": _to_float_or_none(row.get("FGPT")),
-                "fpr": _to_float_or_none(row.get("FPR")),
-            }
-        )
+    if df is not None and not df.empty:
+        for _, row in df.iterrows():
+            sim_date = pd.Timestamp(row["DATE"]).date()
+            records.append(
+                {
+                    "sim_date": sim_date,
+                    "days": _to_float_or_none(row.get("DAYS")),
+                    "fopt": _to_float_or_none(row.get("FOPT")),
+                    "fopr": _to_float_or_none(row.get("FOPR")),
+                    "fwpt": _to_float_or_none(row.get("FWPT")),
+                    "fwpr": _to_float_or_none(row.get("FWPR")),
+                    "fgpt": _to_float_or_none(row.get("FGPT")),
+                    "fpr": _to_float_or_none(row.get("FPR")),
+                }
+            )
 
     with SessionLocal() as session:
         existing_run = (
@@ -179,7 +198,9 @@ def persist_to_database(
         )
         if existing_run:
             existing_run.model_name = model_name
-            existing_run.status = "SUCCESS"
+            existing_run.status = status
+            if parameters is not None:
+                existing_run.parameters = parameters
             session.query(FieldProductionSeries).filter(
                 FieldProductionSeries.run_id == existing_run.id
             ).delete(synchronize_session=False)
@@ -189,16 +210,18 @@ def persist_to_database(
             new_run = SimulationRun(
                 run_name=run_name,
                 model_name=model_name,
-                status="SUCCESS",
+                status=status,
+                parameters=parameters,
             )
             session.add(new_run)
             session.flush()
             run_id = new_run.id
 
-        for rec in records:
-            rec["run_id"] = run_id
+        if records:
+            for rec in records:
+                rec["run_id"] = run_id
+            session.bulk_insert_mappings(FieldProductionSeries, records)
 
-        session.bulk_insert_mappings(FieldProductionSeries, records)
         session.commit()
 
     return run_id, len(records)
@@ -207,14 +230,27 @@ def persist_to_database(
 def main():
     args = parse_args()
     smry_path = Path(args.smry_path)
+    parameters = json.loads(args.parameters) if args.parameters else None
 
     print("=" * 60)
     print("         RESERVOIR SIMULATION - ETL RESULTS LOADER          ")
     print("=" * 60)
     print(f"Run Name   : {args.run_name}")
     print(f"Model Name : {args.model_name}")
+    print(f"Status     : {args.status}")
     print(f"SMSPEC     : {smry_path}")
     print("-" * 60)
+
+    if args.status == "FAILED":
+        run_id, total_inserted = persist_to_database(
+            df=None,
+            run_name=args.run_name,
+            model_name=args.model_name,
+            parameters=parameters,
+            status="FAILED",
+        )
+        print(f"Recorded FAILED run in DB (Simulation Run ID: {run_id}).")
+        return
 
     df = load_summary_dataframe(smry_path)
 
@@ -227,7 +263,11 @@ def main():
 
     # Persist in PostgreSQL
     run_id, total_inserted = persist_to_database(
-        df=df, run_name=args.run_name, model_name=args.model_name
+        df=df,
+        run_name=args.run_name,
+        model_name=args.model_name,
+        parameters=parameters,
+        status=args.status,
     )
 
     min_date = pd.Timestamp(df["DATE"].min()).date() if not df.empty else None
