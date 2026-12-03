@@ -1,0 +1,11 @@
+case_id,run_name,inj_rate,inj_bhp,prod_bhp,data_path
+case_001,lhs_case_001,5135.63,4012.22,1439.9,simulation/runs/lhs_batch/case_001/SPE9.DATA
+case_002,lhs_case_002,2181.58,3681.16,1011.71,simulation/runs/lhs_batch/case_002/SPE9.DATA
+case_003,lhs_case_003,7543.32,5342.79,861.03,simulation/runs/lhs_batch/case_003/SPE9.DATA
+case_004,lhs_case_004,7129.77,4225.84,945.13,simulation/runs/lhs_batch/case_004/SPE9.DATA
+case_005,lhs_case_005,5813.68,4935.45,1398.96,simulation/runs/lhs_batch/case_005/SPE9.DATA
+case_006,lhs_case_006,6663.66,4589.08,1285.53,simulation/runs/lhs_batch/case_006/SPE9.DATA
+case_007,lhs_case_007,2703.42,4373.67,1166.93,simulation/runs/lhs_batch/case_007/SPE9.DATA
+case_008,lhs_case_008,3587.28,3705.86,1297.48,simulation/runs/lhs_batch/case_008/SPE9.DATA
+case_009,lhs_case_009,3932.97,5261.07,1117.33,simulation/runs/lhs_batch/case_009/SPE9.DATA
+case_010,lhs_case_010,4973.72,4869.14,892.19,simulation/runs/lhs_batch/case_010/SPE9.DATA

@@ -8,3 +8,5 @@ ecl2df
 resdata
 pandas
 python-dotenv
+scipy
+jinja2
