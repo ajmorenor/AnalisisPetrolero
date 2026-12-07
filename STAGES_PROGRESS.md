@@ -6,8 +6,8 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 
 ## 📌 Estado General del Proyecto
 - **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
-- **Etapa actual completada:** **Etapa 6 de 15**
-- **Siguiente etapa:** **Etapa 7 de 15**
+- **Etapa actual completada:** **Etapa 7 de 15**
+- **Siguiente etapa:** **Etapa 8 de 15**
 
 ---
 
@@ -170,3 +170,26 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
      - `fopt`: `[4031.39, 3503901.5, 10177631.0, 17248862.0, 22435852.0]`
      - `fwpt`: `[156.61, 5276.76, 18238.54, 40143.79, 78326.5]`
      - Tiempo total de inferencia: **7.862 ms**.
+
+---
+
+## 🚀 Etapa 7: Motor Probabilístico Monte Carlo (P10 / P50 / P90)
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Servicio de Incertidumbre (`backend/app/services/uncertainty_service.py`):**
+   - Implementada la clase `UncertaintyService` con el método vectorizado `run_monte_carlo(...)`.
+   - Muestreo normal con `numpy.random.default_rng(seed).normal(...)` y acotado (`np.clip`) con los rangos `min`/`max` de `data/models/proxy_metadata.json`.
+   - Inferencia vectorizada en un único batch de tamaño `(n_simulations * len(days_grid), 4)` por target (sin bucles `for` por simulación).
+   - Cálculo de percentiles bajo convención petrolera SPE-PRMS (`p90` = percentil 10, `p50` = percentil 50, `p10` = percentil 90) y `mean`.
+
+2. **Script CLI (`simulation/scripts/run_monte_carlo.py`):**
+   - Grilla temporal de 0 a 900 días cada 30 días (31 puntos).
+   - Exportación de resultados a `data/datasets/monte_carlo_p10_p50_p90.csv`.
+
+3. **Ejecución y Validación (`--n-simulations 1000`):**
+   - Tiempo total de cómputo: **127.018 ms** (< 500 ms).
+   - Verificado `fopt_p90 <= fopt_p50 <= fopt_p10` en todos los 31 pasos de tiempo.
+   - Resumen al día 900:
+     - `FOPT` (STB): `P90 = 21,517,796.00` $\le$ `P50 = 22,401,278.00` $\le$ `P10 = 22,641,324.00`
+     - `FWPT` (STB): `P90 = 64,672.88` $\le$ `P50 = 77,469.24` $\le$ `P10 = 82,634.52`
