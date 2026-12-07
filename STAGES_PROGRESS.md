@@ -1,0 +1,172 @@
+# Reservoir AI Platform - Registro de Etapas
+
+Este documento mantiene el estado, historial y arquitectura de las 15 etapas de desarrollo de la plataforma.
+
+---
+
+## 📌 Estado General del Proyecto
+- **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
+- **Etapa actual completada:** **Etapa 6 de 15**
+- **Siguiente etapa:** **Etapa 7 de 15**
+
+---
+
+## 🚀 Etapa 1: Scaffolding, Docker (PostgreSQL + pgvector) y FastAPI Base
+**Estado:** ✅ Completada y verificada.
+
+### Componentes Creados:
+1. **Estructura del Proyecto:**
+   - `backend/app/api/`: Módulos de endpoints API.
+   - `backend/app/core/`: Configuración (`config.py`) y conexión a BD (`database.py`).
+   - `backend/app/models/`: Modelos ORM / Schemas.
+   - `backend/app/services/`: Lógica de negocio y servicios.
+   - `simulation/`: Carpetas para modelos base (`base_models/`), ejecuciones (`runs/`) y scripts (`scripts/`).
+   - `data/`: Ingesta de PDFs (`raw_pdfs/`) y datasets procesados (`datasets/`).
+
+2. **Entorno Docker:**
+   - Red dedicada: `reservoir-net`.
+   - `db` (`pgvector/pgvector:pg16`): Puerto 5432, volumen `pgdata`, healthcheck con `pg_isready`.
+   - `api` (`fastapi` sobre `python:3.11-slim`): Puerto 8000, hot-reload (`--reload`), dependencia `service_healthy`.
+
+3. **Base de Datos y pgvector:**
+   - Inicialización automática de la extensión `vector` al arranque de FastAPI (`lifespan`).
+   - Driver configurado con SQLAlchemy (`postgresql+psycopg2://...`).
+   - Endpoint `GET /health` responde `{"status": "ok", "database": "connected", "pgvector": true}`.
+
+---
+
+## 🚀 Etapa 2: Integración OPM Flow, Caso Base SPE 9 y Primera Simulación Numérica
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Modelo Base SPE 9:**
+   - Carpeta: `simulation/base_models/spe9/`
+   - Archivos descargados desde el repositorio oficial `OPM/opm-data`:
+     - `SPE9.DATA` (Deck principal)
+     - `TOPSVALUES.DATA` y `PERMVALUES.DATA` (Archivos incluidos de grilla y permeabilidades)
+     - `SPE9.GRDECL`, `SPE9_CP.DATA`, `SPE9_CP_GROUP.DATA`, etc.
+
+2. **Imagen Docker de OPM Flow:**
+   - Imagen oficial descargada y verificada: `openporousmedia/opmreleases:latest` (etiquetada localmente como `opmopm/opm-flow:latest`).
+   - Versión de OPM Flow: `2026.04`.
+
+3. **Ejecutor Reutilizable (`simulation/scripts/run_opm.py`):**
+   - Parámetros CLI con `argparse`: `--model-dir`, `--data-file`, `--run-name`, `--image`.
+   - Aislamiento de ejecución: Copia el modelo base a una carpeta limpia en `simulation/runs/<run_name>/` antes de simular para preservar el modelo intacto.
+   - Montaje de volumen con rutas absolutas multiplataforma (`pathlib.Path.resolve()`).
+   - Comando ejecutado:
+     `docker run --rm -v <ruta_absoluta>:/data opmopm/opm-flow flow /data/<data_file>`
+   - Detección y verificación de archivos binarios y reportes clave (`.SMSPEC`, `.UNSMRY`, `.PRT`).
+
+4. **Corrida de Prueba (`baseline_spe9`):**
+   - Comando ejecutado: `python simulation/scripts/run_opm.py --run-name baseline_spe9`
+   - Resultado: **SUCCESS** (Exit code: 0, convergencia total de 90 pasos en 20.71 s).
+   - Archivos de salida verificados en `simulation/runs/baseline_spe9/`:
+     - `SPE9.SMSPEC` (Resumen de especificación de salida)
+     - `SPE9.UNSMRY` (Resultados de resumen no unificados)
+     - `SPE9.PRT` (Reporte de impresión de simulación)
+     - `SPE9.EGRID`, `SPE9.UNRST`, `SPE9.ESMRY`, `SPE9.DBG`.
+
+---
+
+## 🚀 Etapa 3: Modelo Relacional en PostgreSQL y Script ETL con `ecl2df`
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Dependencias y Volúmenes Docker:**
+   - Agregados `ecl2df`, `resdata`, `pandas` y `python-dotenv` a `backend/requirements.txt`.
+   - Reconstruido contenedor `api` (`reservoir_api`) con montaje de volúmenes `./simulation:/app/simulation`, `./data:/app/data` y `./.env:/app/.env:ro` en `docker-compose.yml`.
+
+2. **Modelos SQLAlchemy (`backend/app/models/simulation.py`):**
+   - `SimulationRun` (`simulation_runs`): `id`, `run_name` (único/indexado), `model_name`, `status`, `parameters` (`JSONB`), `created_at`.
+   - `FieldProductionSeries` (`field_production_series`): `id`, `run_id` (`FK` con `ondelete="CASCADE"`), `sim_date`, `days`, `fopt`, `fopr`, `fwpt`, `fwpr`, `fgpt`, `fpr`.
+   - Integración en `backend/app/main.py` (`lifespan`) con `Base.metadata.create_all(bind=engine)`.
+
+3. **Script ETL (`simulation/scripts/extract_results.py`):**
+   - CLI (`argparse`): `--run-name`, `--smry-path`, `--model-name`.
+   - Lectura de `.SMSPEC`/`.UNSMRY` usando `ecl2df.summary.df` (con `EclSum`/`EclFiles`) y fallback seguro a `resdata.summary.Summary`.
+   - Extracción tolerante a columnas faltantes (`None` si no existen en `.SMSPEC`).
+   - Respaldo tabular exportado a `data/datasets/<run_name>_summary.csv`.
+   - Carga idempotente (upsert en `simulation_runs` + inserción en lote con `bulk_insert_mappings` en `field_production_series`).
+
+4. **Verificación en PostgreSQL (`baseline_spe9`):**
+   - Ejecución dentro de `api`: `docker compose exec api python simulation/scripts/extract_results.py --run-name baseline_spe9`
+   - Total de registros insertados: **93** (`2015-01-02` a `2017-06-19`).
+   - Confirmada idempotencia en re-ejecución y verificación directa vía `psql`.
+
+---
+
+## 🚀 Etapa 4: Generador Paramétrico con LHS y Jinja2
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Dependencias Actualizadas:**
+   - Agregados `scipy` y `jinja2` en `backend/requirements.txt` (e instalados en entorno local Python).
+
+2. **Plantilla Parametrizada (`simulation/base_models/spe9/SPE9.DATA.j2`):**
+   - Creada a partir de `SPE9.DATA` manteniendo intacto el archivo original y la sintaxis Eclipse/OPM.
+   - Variables Jinja2 inyectadas en el bloque `SCHEDULE`:
+     - `WCONINJE`: `{{ inj_rate }}` (STB/día) y `{{ inj_bhp }}` (psi).
+     - `WCONPROD` (en los 3 bloques del schedule): `{{ prod_bhp }}` (psi).
+
+3. **Generador LHS (`simulation/scripts/generate_lhs_cases.py`):**
+   - CLI (`argparse`): `--n-samples` (default 20), `--seed` (default 42), `--template`, `--base-dir`, `--output-dir`, `--manifest`.
+   - Muestreo estratificado con `scipy.stats.qmc.LatinHypercube(d=3, seed=seed)` y `qmc.scale`:
+     - `inj_rate`: `[2000.0, 8000.0]`
+     - `inj_bhp`: `[3500.0, 5500.0]`
+     - `prod_bhp`: `[800.0, 1500.0]`
+   - Genera carpetas `simulation/runs/lhs_batch/case_001/`... con archivos auxiliares copiados y `SPE9.DATA` renderizado a 2 decimales.
+   - Exporta matriz de diseño a `data/datasets/lhs_design_matrix.csv` (`case_id, run_name, inj_rate, inj_bhp, prod_bhp, data_path`).
+
+4. **Validación (`--n-samples 10 --seed 42`):**
+   - Se generaron 10 casos en `simulation/runs/lhs_batch/` y el manifiesto `data/datasets/lhs_design_matrix.csv`.
+   - Verificado con `difflib` entre `case_001/SPE9.DATA` y `case_002/SPE9.DATA`: únicamente cambiaron los valores numéricos de `WCONINJE` y `WCONPROD`.
+
+---
+
+## 🚀 Etapa 5: Orquestador de Simulaciones en Lote y Dataset para Proxy Model
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Extensión de `simulation/scripts/extract_results.py`:**
+   - Agregados `--parameters` (JSON string para `JSONB`) y `--status` (`SUCCESS` / `FAILED`) para persistencia completa de corridas paramétricas y registro aislado de fallos.
+
+2. **Orquestador en Lote (`simulation/scripts/run_batch_lhs.py`):**
+   - CLI (`argparse`): `--manifest`, `--max-workers`, `--skip-existing`, `--output-dataset`, `--limit`.
+   - Ejecución paralela con `ThreadPoolExecutor` sobre los casos de `lhs_design_matrix.csv` usando contenedores `opmopm/opm-flow`.
+   - Manejo de errores aislado por caso (`SUCCESS` / `FAILED`) y medición individual de tiempo.
+   - Extracción automática (`ecl2df`/`resdata`) + persistencia idempotente en `simulation_runs` (con `parameters` JSONB) y `field_production_series`.
+   - Consolidación de todas las series exitosas con sus variables de entrada (`case_id`, `run_name`, `inj_rate`, `inj_bhp`, `prod_bhp`) en `data/datasets/proxy_training_dataset.csv` ordenado por `case_id, DAYS`.
+
+3. **Ejecución y Verificación (Lote de 10 casos LHS):**
+   - Comando: `python simulation/scripts/run_batch_lhs.py --max-workers 2 --skip-existing`
+   - Resultado: **10/10 exitosos, 0 fallidos** en **172.30 segundos**.
+   - Dataset generado: `data/datasets/proxy_training_dataset.csv` con dimensiones **(941, 13)** y 10 casos únicos (`case_001` a `case_010`, 92–97 pasos por caso).
+   - Verificado en PostgreSQL (`simulation_runs` y `field_production_series`): los 10 casos `lhs_case_001`..`lhs_case_010` registrados con `status = 'SUCCESS'` y sus parámetros en `JSONB`.
+
+---
+
+## 🚀 Etapa 6: Entrenamiento, Evaluación y Servicio del Proxy Model (XGBoost)
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Dependencias y Carpeta de Modelos:**
+   - Agregados `xgboost` y `scikit-learn` a `backend/requirements.txt` e instalados en el entorno Python activo.
+   - Creada la carpeta `data/models/` con `.gitkeep`.
+
+2. **Pipeline de Entrenamiento (`simulation/scripts/train_proxy_model.py`):**
+   - CLI (`argparse`): `--dataset`, `--models-dir`, `--test-size`, `--seed`.
+   - Validación de features (`days`, `inj_rate`, `inj_bhp`, `prod_bhp`) y derivación automática de acumulados (`fopt` desde `fopr * dt` y `fwpt` desde `fwpr * dt`) cuando no vienen exportados en el `.SMSPEC`; `fpr` omitido de forma controlada por ser NaN en SPE 9.
+   - División sin *data leakage* mediante `GroupShuffleSplit` agrupado por `case_id` (`Train`: 8 casos / 752 filas, `Test`: `case_002`, `case_009` / 189 filas).
+   - Entrenamiento de `XGBRegressor` (`n_estimators=300`, `learning_rate=0.05`, `max_depth=5`, `subsample=0.8`).
+   - Artefactos exportados:
+     - `data/models/proxy_fopt.json` — RMSE: `99,464.21`, MAE: `67,750.75`, $R^2$: `0.999770`.
+     - `data/models/proxy_fwpt.json` — RMSE: `1,251.33`, MAE: `834.83`, $R^2$: `0.996452`.
+     - `data/models/proxy_metadata.json` — Features, targets, métricas, splits, rangos min/max e hiperparámetros.
+
+3. **Servicio de Inferencia (`backend/app/services/proxy_service.py`):**
+   - Implementada la clase `ProxyModelService` con carga de artefactos JSON y método `predict_curve(inj_rate, inj_bhp, prod_bhp, days_grid)`.
+   - Verificación en escenario intermedio (`inj_rate=5000`, `inj_bhp=4500`, `prod_bhp=1100`, `days=[0, 100, 300, 600, 900]`):
+     - `fopt`: `[4031.39, 3503901.5, 10177631.0, 17248862.0, 22435852.0]`
+     - `fwpt`: `[156.61, 5276.76, 18238.54, 40143.79, 78326.5]`
+     - Tiempo total de inferencia: **7.862 ms**.

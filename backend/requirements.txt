@@ -10,3 +10,5 @@ pandas
 python-dotenv
 scipy
 jinja2
+xgboost
+scikit-learn
