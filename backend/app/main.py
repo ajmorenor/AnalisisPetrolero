@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.simulations import router as simulations_router
 from app.core.config import settings
 from app.core.database import Base, engine, get_db
-from app.models import simulation  # noqa: F401
+from app.models import history_matching, simulation  # noqa: F401
 from app.services.proxy_service import ProxyModelService
 from app.services.uncertainty_service import UncertaintyService
 

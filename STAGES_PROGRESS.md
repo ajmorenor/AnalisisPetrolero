@@ -6,8 +6,8 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 
 ## 📌 Estado General del Proyecto
 - **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
-- **Etapa actual completada:** **Etapa 8 de 15**
-- **Siguiente etapa:** **Etapa 9 de 15**
+- **Etapa actual completada:** **Etapa 9 de 15**
+- **Siguiente etapa:** **Etapa 10 de 15**
 
 ---
 
@@ -223,3 +223,26 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
    - `GET /api/v1/simulations/runs` -> HTTP 200 (`18.57 ms`, 11 corridas)
    - `POST /api/v1/simulations/predict` -> HTTP 200 (`23.52 ms`, inferencia `13.234 ms`)
    - `POST /api/v1/simulations/monte-carlo` -> HTTP 200 (`70.62 ms`, motor `62.989 ms` para 1,000 simulaciones)
+
+---
+
+## 🚀 Etapa 9: Ingesta de Historia Observada y Función Objetivo de Cotejo Histórico
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Modelos SQLAlchemy (`backend/app/models/history_matching.py`):**
+   - `ObservedProductionHistory` (`observed_production_history`): series históricas normalizadas para `FIELD` y `WELL`.
+   - `HistoryMatchEvaluation` (`history_match_evaluations`): registro de evaluaciones, parámetros (`JSONB`), `total_loss` y desglose `metrics` (`JSONB`).
+   - Registrados en `backend/app/main.py` para creación automática en `Base.metadata.create_all`.
+
+2. **Generador e Ingestor de Historia Observada (`simulation/scripts/generate_observed_history.py`):**
+   - Lee `.SMSPEC` con `ecl2df`/`resdata`, extrae nivel `FIELD` y detecta automáticamente los 3 pozos productores clave (`PRODU14`, `PRODU7`, `PRODU8`).
+   - Integra acumulados (`oil_cum`, `water_cum`) y toma `BPR:1,1,1` como referencia de presión cuando `FOPT`/`FWPT`/`FPR` no están en el `.SMSPEC` base.
+   - Aplica ruido gaussiano proporcional ($\pm 2\%$, día 0 sin ruido), exporta `data/datasets/observed_history_spe9.csv` y persiste idempotente **372 filas** en PostgreSQL (`spe9_observed_v1`).
+
+3. **Servicio de Función Objetivo (`backend/app/services/history_matching_service.py`):**
+   - `HistoryMatchingService`: alineación temporal mediante `numpy.interp`, métricas `RMSE`, `MAE`, `NRMSE` y `R²` por variable y pérdida ponderada `total_loss` (`0.5·NRMSE_oil_cum + 0.3·NRMSE_water_cum + 0.2·NRMSE_pressure`).
+
+4. **Validación Comparativa (`simulation/scripts/evaluate_history_match.py`):**
+   - `baseline_spe9`: `Total Loss = 0.048978` (`NRMSE FOPT = 0.029414`, `NRMSE FWPT = 0.035365`, `NRMSE FPR = 0.118308`).
+   - `lhs_case_001`: `Total Loss = 0.197569` (`NRMSE FOPT = 0.106586`, `NRMSE FWPT = 0.346667`, `NRMSE FPR = 0.201380`).
