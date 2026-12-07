@@ -6,8 +6,8 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 
 ## 📌 Estado General del Proyecto
 - **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
-- **Etapa actual completada:** **Etapa 7 de 15**
-- **Siguiente etapa:** **Etapa 8 de 15**
+- **Etapa actual completada:** **Etapa 8 de 15**
+- **Siguiente etapa:** **Etapa 9 de 15**
 
 ---
 
@@ -193,3 +193,33 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
    - Resumen al día 900:
      - `FOPT` (STB): `P90 = 21,517,796.00` $\le$ `P50 = 22,401,278.00` $\le$ `P10 = 22,641,324.00`
      - `FWPT` (STB): `P90 = 64,672.88` $\le$ `P50 = 77,469.24` $\le$ `P10 = 82,634.52`
+
+---
+
+## 🚀 Etapa 8: Capa API REST en FastAPI (Proxy IA, Monte Carlo y PostgreSQL)
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Configuración y Volúmenes (`backend/app/core/config.py`, `docker-compose.yml`):**
+   - Agregada variable `MODELS_DIR=data/models` en `Settings` (`.env` / `.env.example`) e inyectada en `ProxyModelService`.
+   - Volumen `./data:/app/data` verificado en el contenedor `api`.
+   - Añadido acotado no negativo (`>= 0.0`) a predicciones acumuladas (`fopt`, `fwpt`) y detección de advertencias fuera de rango en `ProxyModelService` y `UncertaintyService`.
+
+2. **Esquemas Pydantic (`backend/app/models/schemas.py`):**
+   - Implementados `DeterministicRequest`, `DeterministicResponse`, `MonteCarloRequest`, `PercentileCurves`, `MonteCarloResponse` y `SimulationRunSummary` (`from_attributes=True`) con validaciones estrictas de dominio.
+
+3. **Router REST (`backend/app/api/simulations.py`) e Integración (`backend/app/main.py`):**
+   - Precarga única de `ProxyModelService` y `UncertaintyService` en `app.state` dentro del `lifespan` de FastAPI.
+   - Configurado `CORSMiddleware` para integraciones web locales.
+   - Endpoints bajo `/api/v1/simulations`:
+     - `GET /model-info`: Metadatos, métricas y rangos entrenados (HTTP 503 si no existen modelos).
+     - `POST /predict`: Inferencia determinista con avisos de rango (`warnings`).
+     - `POST /monte-carlo`: Bandas probabilísticas P90/P50/P10 y media.
+     - `GET /runs`: Consulta de corridas en PostgreSQL ordenadas por `created_at` descendente.
+
+4. **Validación en Vivo (`docker compose up -d --build api`):**
+   - `GET /health` -> HTTP 200 (`proxy_loaded: true`)
+   - `GET /api/v1/simulations/model-info` -> HTTP 200 (`31.06 ms`)
+   - `GET /api/v1/simulations/runs` -> HTTP 200 (`18.57 ms`, 11 corridas)
+   - `POST /api/v1/simulations/predict` -> HTTP 200 (`23.52 ms`, inferencia `13.234 ms`)
+   - `POST /api/v1/simulations/monte-carlo` -> HTTP 200 (`70.62 ms`, motor `62.989 ms` para 1,000 simulaciones)

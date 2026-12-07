@@ -5,12 +5,15 @@ import time
 import pandas as pd
 import xgboost as xgb
 
+from app.core.config import settings
+
 
 class ProxyModelService:
     """Inference service that loads trained XGBoost Proxy Models for fast curve prediction."""
 
-    def __init__(self, models_dir: str | Path = "data/models"):
-        self.models_dir = self._resolve_models_dir(models_dir)
+    def __init__(self, models_dir: str | Path | None = None):
+        target_dir = settings.MODELS_DIR if models_dir is None else models_dir
+        self.models_dir = self._resolve_models_dir(target_dir)
         self.metadata_path = self.models_dir / "proxy_metadata.json"
         if not self.metadata_path.exists():
             raise FileNotFoundError(
@@ -49,6 +52,39 @@ class ProxyModelService:
 
         return candidate
 
+    def check_range_warnings(
+        self,
+        inj_rate: float,
+        inj_bhp: float,
+        prod_bhp: float,
+        days_grid: list[float],
+    ) -> list[str]:
+        """Return warnings if any input falls outside trained min/max bounds."""
+        ranges = self.metadata.get("feature_ranges", {})
+        warnings: list[str] = []
+
+        scalars = {
+            "inj_rate": float(inj_rate),
+            "inj_bhp": float(inj_bhp),
+            "prod_bhp": float(prod_bhp),
+        }
+        for name, val in scalars.items():
+            bounds = ranges.get(name)
+            if bounds and (val < float(bounds["min"]) or val > float(bounds["max"])):
+                warnings.append(
+                    f"Parámetro '{name}' ({val}) fuera del rango entrenado [{bounds['min']}, {bounds['max']}]."
+                )
+
+        days_bounds = ranges.get("days")
+        if days_bounds and days_grid:
+            min_d, max_d = min(days_grid), max(days_grid)
+            if min_d < float(days_bounds["min"]) or max_d > float(days_bounds["max"]):
+                warnings.append(
+                    f"Rango temporal 'days' [{min_d}, {max_d}] excede el rango entrenado [{days_bounds['min']}, {days_bounds['max']}]."
+                )
+
+        return warnings
+
     def predict_curve(
         self,
         inj_rate: float,
@@ -75,10 +111,16 @@ class ProxyModelService:
         for target_name in ("fopt", "fwpt", "fpr"):
             if target_name in self.models:
                 preds = self.models[target_name].predict(input_df)
-                predictions[target_name] = [round(float(val), 2) for val in preds]
+                if target_name in ("fopt", "fwpt"):
+                    predictions[target_name] = [
+                        round(max(0.0, float(val)), 2) for val in preds
+                    ]
+                else:
+                    predictions[target_name] = [round(float(val), 2) for val in preds]
             else:
                 predictions[target_name] = None
 
+        warnings = self.check_range_warnings(inj_rate, inj_bhp, prod_bhp, days_grid)
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         return {
@@ -92,5 +134,7 @@ class ProxyModelService:
             "fwpt": predictions["fwpt"],
             "fpr": predictions["fpr"],
             "available_targets": list(self.models.keys()),
+            "elapsed_ms": round(elapsed_ms, 3),
             "inference_time_ms": round(elapsed_ms, 3),
+            "warnings": warnings,
         }

@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "reservoir_db"
     POSTGRES_HOST: str = "db"
     POSTGRES_PORT: int = 5432
+    MODELS_DIR: str = "data/models"
 
     @property
     def database_url(self) -> str:

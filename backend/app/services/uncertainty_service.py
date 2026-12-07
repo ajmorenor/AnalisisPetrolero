@@ -69,6 +69,8 @@ class UncertaintyService:
             # Single vectorized prediction call per target
             preds_flat = model.predict(X_batch)
             matrix = preds_flat.reshape(n_simulations, n_days)
+            if target_name in ("fopt", "fwpt"):
+                matrix = np.maximum(matrix, 0.0)
 
             # SPE-PRMS convention: P90 = 10th percentile (conservative),
             # P50 = 50th percentile (expected), P10 = 90th percentile (optimistic)
