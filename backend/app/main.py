@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.history_matching import router as history_matching_router
 from app.api.simulations import router as simulations_router
 from app.core.config import settings
 from app.core.database import Base, engine, get_db
@@ -53,6 +54,7 @@ app.add_middleware(
 )
 
 app.include_router(simulations_router)
+app.include_router(history_matching_router)
 
 
 @app.get("/health")

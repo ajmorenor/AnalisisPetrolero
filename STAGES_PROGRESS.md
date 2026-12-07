@@ -6,8 +6,8 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 
 ## 📌 Estado General del Proyecto
 - **Plataforma:** Reservoir AI Platform (`reservoir-ai-platform`)
-- **Etapa actual completada:** **Etapa 9 de 15**
-- **Siguiente etapa:** **Etapa 10 de 15**
+- **Etapa actual completada:** **Etapa 10 de 15**
+- **Siguiente etapa:** **Etapa 11 de 15**
 
 ---
 
@@ -246,3 +246,26 @@ Este documento mantiene el estado, historial y arquitectura de las 15 etapas de 
 4. **Validación Comparativa (`simulation/scripts/evaluate_history_match.py`):**
    - `baseline_spe9`: `Total Loss = 0.048978` (`NRMSE FOPT = 0.029414`, `NRMSE FWPT = 0.035365`, `NRMSE FPR = 0.118308`).
    - `lhs_case_001`: `Total Loss = 0.197569` (`NRMSE FOPT = 0.106586`, `NRMSE FWPT = 0.346667`, `NRMSE FPR = 0.201380`).
+
+---
+
+## 🚀 Etapa 10: Agente Optimizador Autónomo de Cotejo Histórico (Powell + OPM Flow)
+**Estado:** ✅ Completada y verificada.
+
+### Componentes y Acciones Realizadas:
+1. **Plantilla Parametrizada (`simulation/base_models/spe9/SPE9_HM.DATA.j2`):**
+   - Bloque `MULTIPLY` insertado al final de `GRID` con dimensiones exactas (`1 24 1 25 1 15`) para escalar `PERMX` (`{{ mult_permx }}`) y `PERMY` (`{{ mult_permy }}`).
+   - Validada sintaxis mediante `--enable-dry-run=true` en OPM Flow.
+
+2. **Agente Optimizador (`backend/app/services/history_matching_agent.py`) y CLI (`simulation/scripts/run_history_matching.py`):**
+   - Implementada la clase `HistoryMatchingAgent` con `scipy.optimize.minimize(..., method="Powell")` y control estricto de presupuesto (`max_evals`).
+   - Aislamiento de cada iteración en `simulation/runs/hm_experiments/<experiment_name>/iter_NNN/`, manejo de fallos (`1e6`), evaluación con `HistoryMatchingService` y persistencia automática en `history_match_evaluations`.
+
+3. **Trazabilidad API (`backend/app/api/history_matching.py`):**
+   - Registrado router `/api/v1/history-matching` en `backend/app/main.py` con `GET /experiments/{experiment_name}`.
+
+4. **Ejecución Autónoma y Validación (`exp_spe9_auto_01`):**
+   - 15 evaluaciones ejecutadas en `417.54 s` desde `initial_guess = [0.45, 0.45]`.
+   - **Pérdida inicial:** `0.489519` (Iter 1) $\rightarrow$ **Mejor pérdida:** `0.088789` (Iter 14).
+   - **Reducción de error:** **`81.86%`** (`mult_permx = 1.5736`, `mult_permy = 0.4525`, $R^2_{\text{FOPT}} = 0.998842$).
+   - Exportado historial en `data/datasets/hm_convergence_exp_spe9_auto_01.csv` y verificada consulta vía `GET /api/v1/history-matching/experiments/exp_spe9_auto_01`.

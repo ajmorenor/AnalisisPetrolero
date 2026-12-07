@@ -81,3 +81,25 @@ class SimulationRunSummary(BaseModel):
     status: str
     parameters: dict[str, Any] | None = None
     created_at: datetime
+
+
+class HistoryMatchEvaluationItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    experiment_name: str
+    iteration: int
+    run_name: str
+    parameters: dict[str, Any] | None = None
+    total_loss: float
+    metrics: dict[str, Any]
+    created_at: datetime
+
+
+class HistoryMatchExperimentResponse(BaseModel):
+    experiment_name: str
+    total_iterations: int
+    initial_loss: float
+    best_evaluation: HistoryMatchEvaluationItem
+    error_reduction_pct: float
+    convergence_curve: list[HistoryMatchEvaluationItem]
